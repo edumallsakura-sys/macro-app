@@ -30,6 +30,20 @@ name: Build APK nhúng ruột
 # Actions -> Run workflow chạy lần MỚI; đừng Re-run lần lỗi cũ (chạy lại
 # đúng workflow cũ nên vẫn lỗi 'tools').
 #
+# Bản sửa 12/12/2026 lần 2 (lỗi thật tiếp theo): bước Chuẩn bị Android SDK
+# đã qua, bước Build APK lỗi BUILD FAILED in 22s, task
+# :app:checkDebugAarMetadata FAILED (metadata AAR của androidx.webkit
+# 1.11.0 yêu cầu compileSdk/AGP cao hơn cấu hình app), log hiện chuỗi
+# androidx.webkit:webkit:1.11.0 -> androidx.core:core:1.1.0 ->
+# androidx.collection:collection:1.0.0. Vỏ Android nay bỏ hẳn thư viện
+# AndroidX: WebView gốc tự phục vụ assets/www/index.html + lớp mạng gốc
+# /proxy trong MainActivity.java, app/build.gradle không còn dependencies.
+# Lần này phải thay CẢ file kit ZIP (code Android nằm trong ZIP đã đổi)
+# LẪN file workflow này, rồi Actions -> Run workflow chạy lần MỚI, không
+# Re-run lần lỗi cũ. Lệnh build thêm --stacktrace để lần sau log chỉ rõ
+# nguyên nhân. Cấu hình khớp nhau: AGP 8.5.2 + Gradle 8.7 + Java 17 +
+# compileSdk/targetSdk 34 + minSdk 24.
+#
 # Cài đặt: tải artifact dong-tien-vi-mo-apk, giải nén lấy file .apk,
 # GỠ bản cũ rồi cài bản mới (mặc định debug-signed, mỗi lần build một khóa
 # debug mới nên Android không cho cài đè). Gỡ app làm mất cache + key AI
@@ -142,6 +156,17 @@ jobs:
             fi
           done
           [ "$missing" -eq 0 ] || exit 1
+          # Kit cũ còn khai thư viện AndroidX (lỗi Build APK thật
+          # 12/12/2026: chuỗi androidx.webkit -> androidx.core ->
+          # androidx.collection). Báo rõ phải thay kit ZIP thay vì để
+          # Gradle lỗi khó hiểu ở bước Build APK.
+          if grep -REq 'implementation[[:space:]]+["'\''"]androidx|import[[:space:]]+androidx\.' \
+              "$KIT_DIR/android/app/build.gradle" \
+              "$KIT_DIR/android/app/src/main/java"; then
+            echo "::error::File kit ZIP trong repo là bản CŨ còn thư viện AndroidX (androidx.webkit) — đó là nguyên nhân lỗi Build APK. Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần lỗi cũ)."
+            exit 1
+          fi
+          echo "Vỏ Android không còn thư viện AndroidX: WebView gốc, không xung đột phụ thuộc Gradle."
           echo "Bộ kit đủ file. Cấu trúc sau giải nén:"
           find "$KIT_DIR" -maxdepth 2 -type f | sort | head -n 60
 
@@ -274,9 +299,9 @@ jobs:
           set -euo pipefail
           cd "$KIT_DIR/android"
           if [ -f app/release.keystore ]; then
-            gradle assembleRelease --no-daemon
+            gradle assembleRelease --no-daemon --stacktrace
           else
-            gradle assembleDebug --no-daemon
+            gradle assembleDebug --no-daemon --stacktrace
           fi
           find app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
 
