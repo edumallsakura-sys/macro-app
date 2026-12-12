@@ -1,69 +1,41 @@
-name: Build APK nhúng ruột
+name: Build APK native
 
-# QUY TRÌNH 2 FILE — không tải 36 file lẻ, không giải nén tay:
+# QUY TRÌNH 2 FILE — không tải file lẻ, không giải nén tay:
 # Repo của bạn chỉ cần đúng 2 file:
-#   1. app-dong-tien-apk-kit.zip          (bộ kit, tải lên thư mục gốc repo)
+#   1. app-dong-tien-apk-kit.zip          (kit native 3.0, thư mục gốc repo)
 #   2. .github/workflows/build-apk.yml    (chính file này)
-# Workflow này TỰ giải nén file kit ZIP trên GitHub Actions, tự build bản
-# HTML static 7 tab, tự nhúng vào assets/www của Android, tự build APK và
-# tự đăng file APK thành artifact dong-tien-vi-mo-apk để tải về.
+# Workflow TỰ giải nén kit ZIP trên GitHub Actions, tự build APK Android
+# NATIVE thật (Java thuần, giao diện Android gốc, KHÔNG WebView, không
+# AndroidX, không thư viện ngoài, không Node/HTML) và đăng artifact
+# dong-tien-vi-mo-apk để tải về cài.
 #
-# Chạy khi: tải/cập nhật file kit ZIP lên nhánh main, sửa file workflow,
-# hoặc bấm tay ở tab Actions -> "Build APK nhúng ruột" -> Run workflow.
-# Muốn ra bản APK mới: tải đè file kit ZIP mới lên repo, workflow tự chạy.
-# (Repo đã giải nén sẵn code ở thư mục gốc thì workflow dùng trực tiếp,
-# không cần file ZIP.)
+# Dữ liệu: app tải snapshot JSON tiền tính từ repo macro-collector
+# (1 request + ETag), cache offline, dự phòng 12 chuỗi FRED trọng yếu.
+# Cập nhật repo macro-collector theo README trong kit trước/song song.
 #
-# APK nhúng ruột đầy đủ chức năng: WebView tải file cục bộ trong APK, lớp
-# mạng gốc Android xử lý CORS cho FRED/TreasuryDirect/Fed/Kalshi/Yahoo.
-# KHÔNG cần Netlify/hosting/domain. Dữ liệu tự lấy qua mạng mỗi ngày nên
-# không cần cài lại APK; chỉ sửa code/tính năng mới cần APK mới.
+# Chạy khi: tải/cập nhật kit ZIP lên nhánh main, sửa workflow, hoặc bấm
+# tay Actions -> "Build APK native" -> Run workflow. Thay kit/workflow
+# xong phải Run workflow lần MỚI, đừng Re-run lần cũ.
 #
-# Bản sửa 12/12/2026 (lỗi thật trên GitHub Actions): bỏ hẳn
-# android-actions/setup-android@v3 vì mặc định của nó cài thêm package
-# 'tools' mà Google đã gỡ khỏi kho SDK -> "Warning: Failed to find package
-# 'tools'", sdkmanager exit code 1 ở bước Cài Android SDK. Workflow này dùng
-# Android SDK có sẵn trên runner ubuntu-24.04, chấp nhận licenses và chỉ cài
-# platform-tools + platforms;android-34 + build-tools;34.0.0 +
-# cmdline-tools;latest (đã kiểm chứng còn tồn tại trên kho SDK của Google).
-# Repo đang giữ workflow cũ: thay toàn bộ file này bằng bản mới, Commit, rồi
-# Actions -> Run workflow chạy lần MỚI; đừng Re-run lần lỗi cũ (chạy lại
-# đúng workflow cũ nên vẫn lỗi 'tools').
+# Tránh 2 lỗi thật 12/12/2026: không dùng android-actions/setup-android
+# (nó cài package SDK 'tools' đã bị Google gỡ) và không dùng AndroidX
+# (lỗi checkDebugAarMetadata). Cấu hình khớp: AGP 8.5.2 + Gradle 8.7 +
+# Java 17 + compileSdk/targetSdk 34 + minSdk 26 (Android 8+).
 #
-# Bản sửa 12/12/2026 lần 2 (lỗi thật tiếp theo): bước Chuẩn bị Android SDK
-# đã qua, bước Build APK lỗi BUILD FAILED in 22s, task
-# :app:checkDebugAarMetadata FAILED (metadata AAR của androidx.webkit
-# 1.11.0 yêu cầu compileSdk/AGP cao hơn cấu hình app), log hiện chuỗi
-# androidx.webkit:webkit:1.11.0 -> androidx.core:core:1.1.0 ->
-# androidx.collection:collection:1.0.0. Vỏ Android nay bỏ hẳn thư viện
-# AndroidX: WebView gốc tự phục vụ assets/www/index.html + lớp mạng gốc
-# /proxy trong MainActivity.java, app/build.gradle không còn dependencies.
-# Lần này phải thay CẢ file kit ZIP (code Android nằm trong ZIP đã đổi)
-# LẪN file workflow này, rồi Actions -> Run workflow chạy lần MỚI, không
-# Re-run lần lỗi cũ. Lệnh build thêm --stacktrace để lần sau log chỉ rõ
-# nguyên nhân. Cấu hình khớp nhau: AGP 8.5.2 + Gradle 8.7 + Java 17 +
-# compileSdk/targetSdk 34 + minSdk 24.
-#
-# Bản sửa 12/12/2026 lần 3 (lỗi thật trên APK + icon mới): Gemini báo
-# HTTP 404 không thấy model vì gemini-2.5-flash đã bị Google gỡ khỏi gói
-# miễn phí (Groq openai/gpt-oss-120b vẫn chấm thành công). Kit mới đổi
-# model Gemini mặc định sang gemini-3.8-flash còn Free Tier, gặp 404 tự
-# thử gemini-3.5-flash-lite -> gemini-3.6-flash -> gemini-3.1-flash-lite
-# và ghi rõ model thành công; kèm icon adaptive mới (bình chứa dự trữ
-# vàng kim + sóng thanh khoản ngọc + đường cong lãi suất, nền xanh đậm).
-# Lần này thay CẢ file kit ZIP LẪN file workflow này, Run workflow lần
-# MỚI, gỡ bản cũ cài bản mới để thấy icon mới rồi nhập lại key AI.
-# Workflow có chốt chặn: kit cũ chưa có gemini-3.8-flash/icon thì dừng
-# ngay ở bước kiểm tra kit với thông báo rõ.
-#
-# Cài đặt: tải artifact dong-tien-vi-mo-apk, giải nén lấy file .apk,
-# GỠ bản cũ rồi cài bản mới (mặc định debug-signed, mỗi lần build một khóa
-# debug mới nên Android không cho cài đè). Gỡ app làm mất cache + key AI
-# lưu trong máy: nhập lại key Gemini/Groq sau khi cài (collector_url mặc
-# định tự nối lại). Muốn cài đè giữ dữ liệu: đặt keystore cố định qua
-# GitHub Secrets theo README mục tùy chọn.
+# Ký APK: chưa đặt keystore cố định thì debug-signed, cài phải GỠ bản cũ
+# (mất key AI/cache, nhập lại key). Đặt đủ 4 secret keystore (README mục
+# ký cố định) thì release ký cùng 1 khóa: lần chuyển debug -> cố định vẫn
+# gỡ cũ 1 lần, các bản sau cài đè giữ key/cache. TUYỆT ĐỐI không đưa
+# keystore/mật khẩu vào repo; chỉ GitHub Secrets + sao lưu offline.
+# Chưa có keystore: chạy workflow mode tao-keystore theo README.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "build = build APK native; tao-keystore = tạo khóa ký cố định (chạy 1 lần, xem README)"
+        type: choice
+        options: [build, tao-keystore]
+        default: build
   push:
     branches: [main]
     paths-ignore:
@@ -79,6 +51,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'build'
     runs-on: ubuntu-24.04
     steps:
       - name: Lấy code của repo
@@ -125,8 +98,8 @@ jobs:
           print("Giải nén xong:", sum(len(files) for _, _, files in os.walk("kit-build")), "file")
           PY
             # ZIP có thể bọc toàn bộ trong 1 thư mục gốc duy nhất: tự gỡ lớp bọc.
-            if [ ! -f kit-build/package.json ]; then
-              inner=$(find kit-build -mindepth 2 -maxdepth 2 -name package.json | head -n 1)
+            if [ ! -f kit-build/settings.gradle ]; then
+              inner=$(find kit-build -mindepth 2 -maxdepth 2 -name settings.gradle | head -n 1)
               if [ -n "$inner" ]; then
                 mv "$(dirname "$inner")" kit-root
                 rm -rf kit-build
@@ -136,8 +109,8 @@ jobs:
             fi
             echo "KIT_DIR=kit-build" >> "$GITHUB_ENV"
             echo "dir=kit-build" >> "$GITHUB_OUTPUT"
-          elif [ -f package.json ]; then
-            echo "Repo đã có code giải nén sẵn ở thư mục gốc — dùng trực tiếp, không cần file ZIP."
+          elif [ -f settings.gradle ] && [ -f app/build.gradle ]; then
+            echo "Repo đã có code native giải nén sẵn ở thư mục gốc — dùng trực tiếp, không cần file ZIP."
             echo "KIT_DIR=." >> "$GITHUB_ENV"
             echo "dir=." >> "$GITHUB_OUTPUT"
           else
@@ -146,99 +119,72 @@ jobs:
             exit 1
           fi
 
-      - name: Kiểm tra bộ kit đủ file
+      - name: Kiểm tra kit native 3.0 (chốt chặn kit cũ WebView)
         run: |
           set -euo pipefail
+          JAVA_DIR="$KIT_DIR/app/src/main/java/com/phuongbich/macro"
           missing=0
           for f in \
-            package.json \
-            index.html \
-            vite.config.ts \
-            src/App.tsx \
-            src/engine.ts \
-            src/seed.json \
-            src/seedCache.json \
-            android/settings.gradle \
-            android/app/build.gradle \
-            android/app/src/main/AndroidManifest.xml \
-            android/app/src/main/java/com/phuongbich/macro/MainActivity.java
+            settings.gradle \
+            build.gradle \
+            gradle.properties \
+            README.md \
+            app/build.gradle \
+            app/src/main/AndroidManifest.xml \
+            app/src/main/assets/seed-dashboard.json \
+            app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
+            app/src/main/res/drawable/ic_launcher_foreground.xml
           do
             if [ ! -f "$KIT_DIR/$f" ]; then
-              echo "::error::Thiếu file trong bộ kit: $f — tải lại file kit ZIP mới nhất từ tab Học rồi chạy lại."
+              echo "::error::Thiếu file trong bộ kit: $f — tải lại file kit ZIP native mới nhất từ tab Cài đặt rồi chạy lại."
+              missing=1
+            fi
+          done
+          for f in MainActivity.java Screens.java DataClient.java \
+              FallbackCompute.java AiFed.java Store.java ChartView.java \
+              SnapshotSync.java SnapshotReceiver.java
+          do
+            if [ ! -f "$JAVA_DIR/$f" ]; then
+              echo "::error::Thiếu file Java native: $f — đây chưa phải kit native 3.0. Thay kit ZIP mới nhất từ tab Cài đặt, Commit, Actions -> Run workflow lần MỚI."
               missing=1
             fi
           done
           [ "$missing" -eq 0 ] || exit 1
-          # Kit cũ còn khai thư viện AndroidX (lỗi Build APK thật
-          # 12/12/2026: chuỗi androidx.webkit -> androidx.core ->
-          # androidx.collection). Báo rõ phải thay kit ZIP thay vì để
-          # Gradle lỗi khó hiểu ở bước Build APK.
-          if grep -REq 'implementation[[:space:]]+["'\''"]androidx|import[[:space:]]+androidx\.' \
-              "$KIT_DIR/android/app/build.gradle" \
-              "$KIT_DIR/android/app/src/main/java"; then
-            echo "::error::File kit ZIP trong repo là bản CŨ còn thư viện AndroidX (androidx.webkit) — đó là nguyên nhân lỗi Build APK. Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần lỗi cũ)."
+          # Kit cũ WebView/AndroidX: dừng rõ ràng thay vì build ra bản cũ
+          # hoặc lỗi checkDebugAarMetadata khó hiểu.
+          if grep -REq 'import[[:space:]]+android\.webkit|new[[:space:]]+WebView|implementation[[:space:]]+["'\''"]androidx|import[[:space:]]+androidx\.' \
+              "$KIT_DIR/app/build.gradle" "$JAVA_DIR" \
+              || [ -d "$KIT_DIR/app/src/main/assets/www" ] \
+              || [ -f "$KIT_DIR/package.json" ]; then
+            echo "::error::File kit ZIP trong repo là bản CŨ WebView/AndroidX, chưa phải native 3.0. Thay CẢ 2 file: kit ZIP native mới nhất từ tab Cài đặt + workflow này, Commit, Actions -> Run workflow lần MỚI (đừng Re-run). Cài APK native nhớ gỡ bản cũ trước, nhập lại key AI."
             exit 1
           fi
-          echo "Vỏ Android không còn thư viện AndroidX: WebView gốc, không xung đột phụ thuộc Gradle."
-          # Kit cũ còn model Gemini đã bị gỡ (lỗi thật trên APK
-          # 12/12/2026: HTTP 404 không thấy model gemini-2.5-flash) và
-          # chưa có icon adaptive mới. Báo rõ phải thay kit ZIP.
-          if ! grep -q 'gemini-3.8-flash' "$KIT_DIR/src/aiFed.ts" 2>/dev/null \
-              || [ ! -f "$KIT_DIR/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml" ] \
-              || [ ! -f "$KIT_DIR/android/app/src/main/res/drawable/ic_launcher_foreground.xml" ]; then
-            echo "::error::File kit ZIP trong repo là bản CŨ (còn model Gemini gemini-2.5-flash đã bị Google gỡ, gọi AI bị HTTP 404, và chưa có icon mới). Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần cũ). Cài APK mới nhớ gỡ bản cũ trước để thấy icon mới, rồi nhập lại key AI."
+          if ! grep -q 'gemini-3.8-flash' "$JAVA_DIR/AiFed.java" "$JAVA_DIR/Store.java" \
+              || ! grep -q 'openai/gpt-oss-120b' "$JAVA_DIR/Store.java" \
+              || ! grep -q 'snapshot.json' "$JAVA_DIR/Store.java" \
+              || ! grep -q 'AndroidKeyStore' "$JAVA_DIR/Store.java"; then
+            echo "::error::Kit thiếu marker native 3.0 (model Gemini/Groq, snapshot, lưu key AndroidKeyStore). Tải lại kit ZIP mới nhất từ tab Cài đặt rồi Run workflow lần MỚI."
             exit 1
           fi
-          echo "Kit có model Gemini mới (gemini-3.8-flash + dự phòng khi 404) và icon adaptive Dòng Tiền Vĩ Mô."
-          # Kit cũ chưa có nâng cấp hiệu năng + giao diện 12/12/2026
-          # (tiến trình % thật + nút Hủy, collector tải đầu tiên song
-          # song, seedCache chuỗi trọng yếu, thanh tab icon cố định,
-          # khóa zoom WebView). Báo rõ phải thay kit ZIP.
-          if [ ! -f "$KIT_DIR/src/seedCache.json" ] \
-              || ! grep -q 'cancelStaticRefresh' "$KIT_DIR/src/staticApi.ts" 2>/dev/null \
-              || ! grep -q 'setSupportZoom(false)' "$KIT_DIR/android/app/src/main/java/com/phuongbich/macro/MainActivity.java" 2>/dev/null; then
-            echo "::error::File kit ZIP trong repo là bản CŨ chưa có nâng cấp hiệu năng/giao diện (cập nhật treo không phản hồi, collector đọc cuối hàng, thanh tab èo ọt, màn hình co giãn). Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần cũ). Cài APK mới nhớ gỡ bản cũ trước, rồi nhập lại key AI; link máy tự lấy macro-collector đã đặt sẵn mặc định."
-            exit 1
-          fi
-          echo "Kit có nâng cấp hiệu năng/giao diện: tiến trình % thật, nút Hủy/Thử lại, collector mặc định, thanh tab cố định, khóa zoom."
-          echo "Bộ kit đủ file. Cấu trúc sau giải nén:"
-          find "$KIT_DIR" -maxdepth 2 -type f | sort | head -n 60
-
-      - name: Cài Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Build bản HTML static 7 tab (dist/)
-        run: |
-          set -euo pipefail
-          cd "$KIT_DIR"
-          npm install --no-audit --no-fund
-          npm run build
-          test -f dist/index.html
-          ls -la dist dist/assets
-
-      - name: Nhúng ruột vào APK (assets/www)
-        run: |
-          set -euo pipefail
-          mkdir -p "$KIT_DIR/android/app/src/main/assets/www"
-          cp -r "$KIT_DIR/dist/." "$KIT_DIR/android/app/src/main/assets/www/"
-          test -f "$KIT_DIR/android/app/src/main/assets/www/index.html"
-          find "$KIT_DIR/android/app/src/main/assets/www" -type f | sort
+          echo "Kit native 3.0: Java thuần, không WebView/AndroidX/Node, snapshot 1 request, AI Gemini/Groq, key mã hóa trên máy."
+          find "$KIT_DIR" -maxdepth 3 -type f | sort | head -n 60
 
       - name: Ghi số phiên bản theo lần chạy Actions
         run: |
           python3 - <<'PY'
+          import datetime
           import os
           import re
 
-          run = os.environ["GITHUB_RUN_NUMBER"]
-          path = os.path.join(os.environ["KIT_DIR"], "android/app/build.gradle")
+          run = int(os.environ["GITHUB_RUN_NUMBER"])
+          # versionCode theo ngày để không tụt khi tạo lại repo/run mới.
+          code = int(datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")) * 10 + (run % 10)
+          path = os.path.join(os.environ["KIT_DIR"], "app/build.gradle")
           text = open(path).read()
-          text = re.sub(r"versionCode \d+", f"versionCode {run}", text, count=1)
-          text = re.sub(r'versionName "[^"]*"', f'versionName "1.0.{run}"', text, count=1)
+          text = re.sub(r"versionCode \d+", f"versionCode {code}", text, count=1)
+          text = re.sub(r'versionName "[^"]*"', f'versionName "3.0.{run}"', text, count=1)
           open(path, "w").write(text)
-          print(f"versionCode={run} versionName=1.0.{run}")
+          print(f"versionCode={code} versionName=3.0.{run}")
           PY
 
       - name: Cài Java 17
@@ -302,7 +248,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "sdk.dir=$SDK_ROOT" > "$KIT_DIR/android/local.properties"
+          echo "sdk.dir=$SDK_ROOT" > "$KIT_DIR/local.properties"
           echo "Android SDK sẵn sàng: platform android-34, build-tools 34.0.0 (compileSdk/targetSdk 34)."
 
       - name: Tải Gradle 8.7
@@ -311,27 +257,46 @@ jobs:
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.7/bin" >> "$GITHUB_PATH"
 
-      # Tùy chọn: keystore cố định trong GitHub Secrets để cài đè giữ dữ
-      # liệu/key AI. Không đặt secret thì bỏ qua, build debug như mặc định.
-      - name: Giải mã keystore cố định nếu đã đặt secret (tùy chọn)
+      # Ký cố định (tùy chọn nhưng khuyến nghị): đủ 4 secret thì build
+      # release ký cùng 1 khóa, cài đè giữ key AI/cache. Thiếu một phần
+      # thì dừng rõ ràng thay vì build ra bản không cài đè được. Không in
+      # mật khẩu/keystore ra log; chỉ in vân tay chứng chỉ để đối chiếu.
+      - name: Kiểm tra keystore cố định (nếu đã đặt secret)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KIT_DIR/android/app/release.keystore"
-            echo "Đã có keystore cố định: build bản release ký cố định, cài đè được."
-          else
-            echo "Không có secret keystore: build bản debug-signed, cài phải gỡ bản cũ."
+          set -euo pipefail
+          count=0
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -n "${!name}" ]; then count=$((count + 1)); else missing="$missing $name"; fi
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "Chưa đặt keystore cố định: build debug-signed, cài phải gỡ bản cũ (mất key AI/cache). Muốn cài đè giữ dữ liệu: xem README mục ký cố định."
+            exit 0
           fi
+          if [ "$count" -ne 4 ]; then
+            echo "::error::Secret keystore đặt thiếu:$missing — phải đặt đủ 4 secret hoặc xóa cả 4. Xem README mục ký cố định."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KIT_DIR/app/release.keystore"
+          echo "Vân tay chứng chỉ ký (đối chiếu các lần build phải giống nhau):"
+          keytool -list -v -keystore "$KIT_DIR/app/release.keystore" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" \
+            | grep -E "SHA256:|Valid from" || true
+          echo "Build release ký cố định: bản trước cũng ký khóa này thì cài đè giữ key/cache; lần chuyển từ debug vẫn gỡ cũ 1 lần."
 
-      - name: Build APK
+      - name: Build APK native
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          cd "$KIT_DIR/android"
+          cd "$KIT_DIR"
           if [ -f app/release.keystore ]; then
             gradle assembleRelease --no-daemon --stacktrace
           else
@@ -343,19 +308,82 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dong-tien-vi-mo-apk
-          path: ${{ steps.kit.outputs.dir }}/android/app/build/outputs/apk/**/*.apk
+          path: ${{ steps.kit.outputs.dir }}/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
       - name: Hướng dẫn cài đặt
         run: |
           {
-            echo "## APK đã build xong"
-            echo ""
-            echo "Workflow đã tự giải nén file kit ZIP, tự build HTML static, tự nhúng vào assets/www và tự đóng APK. Repo của bạn chỉ cần giữ 2 file: file kit ZIP + .github/workflows/build-apk.yml."
+            echo "## APK native 3.0 đã build xong"
             echo ""
             echo "1. Tải artifact **dong-tien-vi-mo-apk** ở cuối trang lần chạy này, giải nén lấy file .apk."
-            echo "2. **Gỡ bản cũ** trên điện thoại (debug-signed không cài đè được), rồi cài bản mới."
-            echo "3. Mở app, chờ cập nhật dữ liệu, **nhập lại key AI** Gemini/Groq ở tab Hàm ý Fed (gỡ app làm mất key lưu trong máy)."
+            echo "2. Bản trước WebView/debug/khác khóa ký: **gỡ bản cũ** rồi cài bản native, nhập lại key AI ở tab **Cài đặt**. Bản trước đã ký cùng keystore cố định: **cài đè**, giữ key/cache."
+            echo "3. Mở app: 3 đèn hiện ngay; bấm **Cập nhật** chỉ tải 1 file snapshot. Nghiệm thu: cuộn/bấm mượt, tắt mạng đủ 7 tab, chấm AI Gemini/Groq, bật cảnh báo đèn nếu muốn."
             echo ""
-            echo "APK chạy độc lập, không cần Netlify. Dữ liệu tự lấy qua mạng mỗi ngày; muốn APK mới thì tải đè file kit ZIP mới lên repo, workflow tự chạy lại."
+            echo "Dữ liệu do repo macro-collector tiền tính (snapshot.json). Nếu cập nhật báo dữ liệu cũ: kiểm tra repo macro-collector đã thay collect.yml + thêm snapshot.mjs và workflow máy tự lấy đã chạy xanh chưa (README trong kit)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Tạo keystore cố định 1 lần cho người chỉ có điện thoại: đặt trước 3
+  # secret mật khẩu/alias (README), chạy mode tao-keystore, copy nội dung
+  # artifact vào secret ANDROID_KEYSTORE_BASE64, sao lưu offline, XÓA
+  # artifact ngay. Artifact chứa khóa riêng đã mã hóa bằng mật khẩu của
+  # bạn; không commit keystore/mật khẩu vào repo công khai.
+  keystore:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'tao-keystore'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Cài Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Tạo keystore từ secret mật khẩu/alias đã đặt
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Chưa đặt secret:$missing — vào Settings -> Secrets and variables -> Actions đặt 3 secret này trước (README mục ký cố định), rồi chạy lại mode tao-keystore."
+            exit 1
+          fi
+          keytool -genkeypair -v \
+            -keystore release.keystore \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -keypass "$ANDROID_KEY_PASSWORD" \
+            -dname "CN=Dong Tien Vi Mo, O=Phuong Bich, C=VN"
+          base64 -w 0 release.keystore > keystore-base64.txt
+          echo "Vân tay chứng chỉ (ghi lại để đối chiếu):"
+          keytool -list -v -keystore release.keystore \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" \
+            | grep -E "SHA256:|Valid from" || true
+          rm -f release.keystore
+
+      - name: Đăng keystore base64 để copy vào secret (xóa ngay sau khi sao lưu)
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystore-base64-xoa-ngay-sau-khi-sao-luu
+          path: keystore-base64.txt
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Việc phải làm ngay
+        run: |
+          {
+            echo "## Keystore đã tạo — làm ngay 4 việc"
+            echo ""
+            echo "1. Tải artifact **keystore-base64-xoa-ngay-sau-khi-sao-luu**, mở file, copy toàn bộ nội dung."
+            echo "2. Settings -> Secrets and variables -> Actions -> New repository secret: tên **ANDROID_KEYSTORE_BASE64**, dán nội dung vừa copy."
+            echo "3. Sao lưu file + 2 mật khẩu + alias ở 2 nơi offline an toàn (mất là không cài đè được nữa)."
+            echo "4. **Xóa artifact** ở trang lần chạy này ngay. Không đưa keystore/mật khẩu vào repo."
+            echo ""
+            echo "Xong chạy lại workflow mode **build** để ra APK ký cố định."
           } >> "$GITHUB_STEP_SUMMARY"
