@@ -157,6 +157,7 @@ jobs:
             src/App.tsx \
             src/engine.ts \
             src/seed.json \
+            src/seedCache.json \
             android/settings.gradle \
             android/app/build.gradle \
             android/app/src/main/AndroidManifest.xml \
@@ -189,6 +190,17 @@ jobs:
             exit 1
           fi
           echo "Kit có model Gemini mới (gemini-3.8-flash + dự phòng khi 404) và icon adaptive Dòng Tiền Vĩ Mô."
+          # Kit cũ chưa có nâng cấp hiệu năng + giao diện 12/12/2026
+          # (tiến trình % thật + nút Hủy, collector tải đầu tiên song
+          # song, seedCache chuỗi trọng yếu, thanh tab icon cố định,
+          # khóa zoom WebView). Báo rõ phải thay kit ZIP.
+          if [ ! -f "$KIT_DIR/src/seedCache.json" ] \
+              || ! grep -q 'cancelStaticRefresh' "$KIT_DIR/src/staticApi.ts" 2>/dev/null \
+              || ! grep -q 'setSupportZoom(false)' "$KIT_DIR/android/app/src/main/java/com/phuongbich/macro/MainActivity.java" 2>/dev/null; then
+            echo "::error::File kit ZIP trong repo là bản CŨ chưa có nâng cấp hiệu năng/giao diện (cập nhật treo không phản hồi, collector đọc cuối hàng, thanh tab èo ọt, màn hình co giãn). Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần cũ). Cài APK mới nhớ gỡ bản cũ trước, rồi nhập lại key AI; link máy tự lấy macro-collector đã đặt sẵn mặc định."
+            exit 1
+          fi
+          echo "Kit có nâng cấp hiệu năng/giao diện: tiến trình % thật, nút Hủy/Thử lại, collector mặc định, thanh tab cố định, khóa zoom."
           echo "Bộ kit đủ file. Cấu trúc sau giải nén:"
           find "$KIT_DIR" -maxdepth 2 -type f | sort | head -n 60
 
