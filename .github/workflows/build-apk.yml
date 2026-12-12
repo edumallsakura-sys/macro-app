@@ -19,6 +19,17 @@ name: Build APK nhúng ruột
 # KHÔNG cần Netlify/hosting/domain. Dữ liệu tự lấy qua mạng mỗi ngày nên
 # không cần cài lại APK; chỉ sửa code/tính năng mới cần APK mới.
 #
+# Bản sửa 12/12/2026 (lỗi thật trên GitHub Actions): bỏ hẳn
+# android-actions/setup-android@v3 vì mặc định của nó cài thêm package
+# 'tools' mà Google đã gỡ khỏi kho SDK -> "Warning: Failed to find package
+# 'tools'", sdkmanager exit code 1 ở bước Cài Android SDK. Workflow này dùng
+# Android SDK có sẵn trên runner ubuntu-24.04, chấp nhận licenses và chỉ cài
+# platform-tools + platforms;android-34 + build-tools;34.0.0 +
+# cmdline-tools;latest (đã kiểm chứng còn tồn tại trên kho SDK của Google).
+# Repo đang giữ workflow cũ: thay toàn bộ file này bằng bản mới, Commit, rồi
+# Actions -> Run workflow chạy lần MỚI; đừng Re-run lần lỗi cũ (chạy lại
+# đúng workflow cũ nên vẫn lỗi 'tools').
+#
 # Cài đặt: tải artifact dong-tien-vi-mo-apk, giải nén lấy file .apk,
 # GỠ bản cũ rồi cài bản mới (mặc định debug-signed, mỗi lần build một khóa
 # debug mới nên Android không cho cài đè). Gỡ app làm mất cache + key AI
@@ -177,8 +188,63 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Cài Android SDK
-        uses: android-actions/setup-android@v3
+      # KHÔNG dùng android-actions/setup-android@v3: mặc định của nó cài thêm
+      # package 'tools' mà Google đã gỡ khỏi kho SDK (lỗi thật 12/12/2026:
+      # "Warning: Failed to find package 'tools'", sdkmanager exit code 1).
+      # Runner ubuntu-24.04 đã có sẵn Android SDK tại $ANDROID_HOME
+      # (/usr/local/lib/android/sdk) gồm platform android-34 + build-tools
+      # 34.0.0; bước này chỉ chấp nhận licenses và cài đúng 4 package còn
+      # tồn tại (kiểm chứng trên kho SDK của Google 12/12/2026).
+      - name: Chuẩn bị Android SDK (SDK có sẵn trên runner, không cài package 'tools')
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Android SDK trên runner: $SDK_ROOT"
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER=$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$SDKMANAGER" ] && command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER=$(command -v sdkmanager)
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Không tìm thấy sdkmanager trong Android SDK có sẵn trên runner ($SDK_ROOT). Kiểm tra runner ubuntu-24.04 còn cài Android SDK không."
+            ls -la "$SDK_ROOT" || true
+            exit 1
+          fi
+          echo "sdkmanager: $SDKMANAGER"
+          # Package 'tools' cũ đã bị Google gỡ: xóa thư mục legacy còn sót
+          # trên runner (nếu có) để sdkmanager không cố kiểm tra cập nhật nó.
+          rm -rf "$SDK_ROOT/tools" 2>/dev/null || true
+          echo "Chấp nhận Android SDK licenses..."
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          LICENSE_RC=$?
+          set -o pipefail
+          if [ "$LICENSE_RC" -ne 0 ]; then
+            echo "::error::Chấp nhận Android SDK licenses thất bại (exit $LICENSE_RC)."
+            exit 1
+          fi
+          echo "Cài đúng các package còn tồn tại: platform-tools, platforms;android-34, build-tools;34.0.0, cmdline-tools;latest"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "cmdline-tools;latest"
+          for d in platform-tools platforms/android-34 build-tools/34.0.0 cmdline-tools/latest; do
+            if [ ! -d "$SDK_ROOT/$d" ]; then
+              echo "::error::Thiếu thư mục SDK sau khi cài: $SDK_ROOT/$d"
+              exit 1
+            fi
+          done
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "sdk.dir=$SDK_ROOT" > "$KIT_DIR/android/local.properties"
+          echo "Android SDK sẵn sàng: platform android-34, build-tools 34.0.0 (compileSdk/targetSdk 34)."
 
       - name: Tải Gradle 8.7
         run: |
