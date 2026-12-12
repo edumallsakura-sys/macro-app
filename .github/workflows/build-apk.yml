@@ -1,6 +1,6 @@
 name: Build APK nhúng ruột
 
-# QUY TRÌNH 2 FILE — không tải 29 file lẻ, không giải nén tay:
+# QUY TRÌNH 2 FILE — không tải 36 file lẻ, không giải nén tay:
 # Repo của bạn chỉ cần đúng 2 file:
 #   1. app-dong-tien-apk-kit.zip          (bộ kit, tải lên thư mục gốc repo)
 #   2. .github/workflows/build-apk.yml    (chính file này)
@@ -43,6 +43,18 @@ name: Build APK nhúng ruột
 # Re-run lần lỗi cũ. Lệnh build thêm --stacktrace để lần sau log chỉ rõ
 # nguyên nhân. Cấu hình khớp nhau: AGP 8.5.2 + Gradle 8.7 + Java 17 +
 # compileSdk/targetSdk 34 + minSdk 24.
+#
+# Bản sửa 12/12/2026 lần 3 (lỗi thật trên APK + icon mới): Gemini báo
+# HTTP 404 không thấy model vì gemini-2.5-flash đã bị Google gỡ khỏi gói
+# miễn phí (Groq openai/gpt-oss-120b vẫn chấm thành công). Kit mới đổi
+# model Gemini mặc định sang gemini-3.8-flash còn Free Tier, gặp 404 tự
+# thử gemini-3.5-flash-lite -> gemini-3.6-flash -> gemini-3.1-flash-lite
+# và ghi rõ model thành công; kèm icon adaptive mới (bình chứa dự trữ
+# vàng kim + sóng thanh khoản ngọc + đường cong lãi suất, nền xanh đậm).
+# Lần này thay CẢ file kit ZIP LẪN file workflow này, Run workflow lần
+# MỚI, gỡ bản cũ cài bản mới để thấy icon mới rồi nhập lại key AI.
+# Workflow có chốt chặn: kit cũ chưa có gemini-3.8-flash/icon thì dừng
+# ngay ở bước kiểm tra kit với thông báo rõ.
 #
 # Cài đặt: tải artifact dong-tien-vi-mo-apk, giải nén lấy file .apk,
 # GỠ bản cũ rồi cài bản mới (mặc định debug-signed, mỗi lần build một khóa
@@ -167,6 +179,16 @@ jobs:
             exit 1
           fi
           echo "Vỏ Android không còn thư viện AndroidX: WebView gốc, không xung đột phụ thuộc Gradle."
+          # Kit cũ còn model Gemini đã bị gỡ (lỗi thật trên APK
+          # 12/12/2026: HTTP 404 không thấy model gemini-2.5-flash) và
+          # chưa có icon adaptive mới. Báo rõ phải thay kit ZIP.
+          if ! grep -q 'gemini-3.8-flash' "$KIT_DIR/src/aiFed.ts" 2>/dev/null \
+              || [ ! -f "$KIT_DIR/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml" ] \
+              || [ ! -f "$KIT_DIR/android/app/src/main/res/drawable/ic_launcher_foreground.xml" ]; then
+            echo "::error::File kit ZIP trong repo là bản CŨ (còn model Gemini gemini-2.5-flash đã bị Google gỡ, gọi AI bị HTTP 404, và chưa có icon mới). Lần này phải thay CẢ 2 file: tải kit ZIP mới nhất từ tab Học tải đè lên repo, thay file workflow bằng bản mới, Commit, rồi Actions -> Run workflow chạy lần MỚI (đừng Re-run lần cũ). Cài APK mới nhớ gỡ bản cũ trước để thấy icon mới, rồi nhập lại key AI."
+            exit 1
+          fi
+          echo "Kit có model Gemini mới (gemini-3.8-flash + dự phòng khi 404) và icon adaptive Dòng Tiền Vĩ Mô."
           echo "Bộ kit đủ file. Cấu trúc sau giải nén:"
           find "$KIT_DIR" -maxdepth 2 -type f | sort | head -n 60
 
