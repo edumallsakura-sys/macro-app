@@ -1,0 +1,236 @@
+name: Build APK nhúng ruột
+
+# QUY TRÌNH 2 FILE — không tải 29 file lẻ, không giải nén tay:
+# Repo của bạn chỉ cần đúng 2 file:
+#   1. app-dong-tien-apk-kit.zip          (bộ kit, tải lên thư mục gốc repo)
+#   2. .github/workflows/build-apk.yml    (chính file này)
+# Workflow này TỰ giải nén file kit ZIP trên GitHub Actions, tự build bản
+# HTML static 7 tab, tự nhúng vào assets/www của Android, tự build APK và
+# tự đăng file APK thành artifact dong-tien-vi-mo-apk để tải về.
+#
+# Chạy khi: tải/cập nhật file kit ZIP lên nhánh main, sửa file workflow,
+# hoặc bấm tay ở tab Actions -> "Build APK nhúng ruột" -> Run workflow.
+# Muốn ra bản APK mới: tải đè file kit ZIP mới lên repo, workflow tự chạy.
+# (Repo đã giải nén sẵn code ở thư mục gốc thì workflow dùng trực tiếp,
+# không cần file ZIP.)
+#
+# APK nhúng ruột đầy đủ chức năng: WebView tải file cục bộ trong APK, lớp
+# mạng gốc Android xử lý CORS cho FRED/TreasuryDirect/Fed/Kalshi/Yahoo.
+# KHÔNG cần Netlify/hosting/domain. Dữ liệu tự lấy qua mạng mỗi ngày nên
+# không cần cài lại APK; chỉ sửa code/tính năng mới cần APK mới.
+#
+# Cài đặt: tải artifact dong-tien-vi-mo-apk, giải nén lấy file .apk,
+# GỠ bản cũ rồi cài bản mới (mặc định debug-signed, mỗi lần build một khóa
+# debug mới nên Android không cho cài đè). Gỡ app làm mất cache + key AI
+# lưu trong máy: nhập lại key Gemini/Groq sau khi cài (collector_url mặc
+# định tự nối lại). Muốn cài đè giữ dữ liệu: đặt keystore cố định qua
+# GitHub Secrets theo README mục tùy chọn.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "data/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Lấy code của repo
+        uses: actions/checkout@v4
+
+      - name: Tự giải nén file kit ZIP
+        id: kit
+        run: |
+          set -euo pipefail
+          ZIP=""
+          if [ -f app-dong-tien-apk-kit.zip ]; then
+            ZIP="app-dong-tien-apk-kit.zip"
+          else
+            shopt -s nullglob
+            zips=( *.zip )
+            if [ "${#zips[@]}" -eq 1 ]; then
+              ZIP="${zips[0]}"
+            elif [ "${#zips[@]}" -gt 1 ]; then
+              echo "::error::Có nhiều file .zip ở thư mục gốc repo, không biết file kit nào. Giữ lại đúng 1 file kit ZIP (app-dong-tien-apk-kit.zip), xóa các file .zip còn lại rồi chạy lại."
+              ls -la -- "${zips[@]}"
+              exit 1
+            fi
+          fi
+          if [ -n "$ZIP" ]; then
+            echo "Tìm thấy file kit: $ZIP — tự giải nén trên GitHub Actions, bạn không phải làm gì thêm."
+            rm -rf kit-build
+            mkdir -p kit-build
+            python3 - "$ZIP" <<'PY'
+          import os
+          import sys
+          import zipfile
+
+          zpath = sys.argv[1]
+          with zipfile.ZipFile(zpath) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"File ZIP hỏng ở mục: {bad}. Tải lại file kit ZIP mới rồi chạy lại.")
+              for info in z.infolist():
+                  name = info.filename
+                  parts = name.replace("\\", "/").split("/")
+                  if name.startswith("/") or ".." in parts:
+                      raise SystemExit(f"Đường dẫn không an toàn trong ZIP: {name}")
+                  z.extract(info, "kit-build")
+          print("Giải nén xong:", sum(len(files) for _, _, files in os.walk("kit-build")), "file")
+          PY
+            # ZIP có thể bọc toàn bộ trong 1 thư mục gốc duy nhất: tự gỡ lớp bọc.
+            if [ ! -f kit-build/package.json ]; then
+              inner=$(find kit-build -mindepth 2 -maxdepth 2 -name package.json | head -n 1)
+              if [ -n "$inner" ]; then
+                mv "$(dirname "$inner")" kit-root
+                rm -rf kit-build
+                mv kit-root kit-build
+                echo "Đã gỡ lớp thư mục bọc ngoài của ZIP."
+              fi
+            fi
+            echo "KIT_DIR=kit-build" >> "$GITHUB_ENV"
+            echo "dir=kit-build" >> "$GITHUB_OUTPUT"
+          elif [ -f package.json ]; then
+            echo "Repo đã có code giải nén sẵn ở thư mục gốc — dùng trực tiếp, không cần file ZIP."
+            echo "KIT_DIR=." >> "$GITHUB_ENV"
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Chưa thấy file kit ZIP ở thư mục gốc repo. Hãy tải file app-dong-tien-apk-kit.zip lên repo (Add file -> Upload files -> Commit changes) rồi vào Actions bấm Run workflow."
+            ls -la
+            exit 1
+          fi
+
+      - name: Kiểm tra bộ kit đủ file
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in \
+            package.json \
+            index.html \
+            vite.config.ts \
+            src/App.tsx \
+            src/engine.ts \
+            src/seed.json \
+            android/settings.gradle \
+            android/app/build.gradle \
+            android/app/src/main/AndroidManifest.xml \
+            android/app/src/main/java/com/phuongbich/macro/MainActivity.java
+          do
+            if [ ! -f "$KIT_DIR/$f" ]; then
+              echo "::error::Thiếu file trong bộ kit: $f — tải lại file kit ZIP mới nhất từ tab Học rồi chạy lại."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          echo "Bộ kit đủ file. Cấu trúc sau giải nén:"
+          find "$KIT_DIR" -maxdepth 2 -type f | sort | head -n 60
+
+      - name: Cài Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build bản HTML static 7 tab (dist/)
+        run: |
+          set -euo pipefail
+          cd "$KIT_DIR"
+          npm install --no-audit --no-fund
+          npm run build
+          test -f dist/index.html
+          ls -la dist dist/assets
+
+      - name: Nhúng ruột vào APK (assets/www)
+        run: |
+          set -euo pipefail
+          mkdir -p "$KIT_DIR/android/app/src/main/assets/www"
+          cp -r "$KIT_DIR/dist/." "$KIT_DIR/android/app/src/main/assets/www/"
+          test -f "$KIT_DIR/android/app/src/main/assets/www/index.html"
+          find "$KIT_DIR/android/app/src/main/assets/www" -type f | sort
+
+      - name: Ghi số phiên bản theo lần chạy Actions
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          run = os.environ["GITHUB_RUN_NUMBER"]
+          path = os.path.join(os.environ["KIT_DIR"], "android/app/build.gradle")
+          text = open(path).read()
+          text = re.sub(r"versionCode \d+", f"versionCode {run}", text, count=1)
+          text = re.sub(r'versionName "[^"]*"', f'versionName "1.0.{run}"', text, count=1)
+          open(path, "w").write(text)
+          print(f"versionCode={run} versionName=1.0.{run}")
+          PY
+
+      - name: Cài Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cài Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Tải Gradle 8.7
+        run: |
+          curl -sL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-8.7/bin" >> "$GITHUB_PATH"
+
+      # Tùy chọn: keystore cố định trong GitHub Secrets để cài đè giữ dữ
+      # liệu/key AI. Không đặt secret thì bỏ qua, build debug như mặc định.
+      - name: Giải mã keystore cố định nếu đã đặt secret (tùy chọn)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KIT_DIR/android/app/release.keystore"
+            echo "Đã có keystore cố định: build bản release ký cố định, cài đè được."
+          else
+            echo "Không có secret keystore: build bản debug-signed, cài phải gỡ bản cũ."
+          fi
+
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cd "$KIT_DIR/android"
+          if [ -f app/release.keystore ]; then
+            gradle assembleRelease --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
+          find app/build/outputs/apk -name "*.apk" -exec ls -lh {} \;
+
+      - name: Đăng APK để tải về
+        uses: actions/upload-artifact@v4
+        with:
+          name: dong-tien-vi-mo-apk
+          path: ${{ steps.kit.outputs.dir }}/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+
+      - name: Hướng dẫn cài đặt
+        run: |
+          {
+            echo "## APK đã build xong"
+            echo ""
+            echo "Workflow đã tự giải nén file kit ZIP, tự build HTML static, tự nhúng vào assets/www và tự đóng APK. Repo của bạn chỉ cần giữ 2 file: file kit ZIP + .github/workflows/build-apk.yml."
+            echo ""
+            echo "1. Tải artifact **dong-tien-vi-mo-apk** ở cuối trang lần chạy này, giải nén lấy file .apk."
+            echo "2. **Gỡ bản cũ** trên điện thoại (debug-signed không cài đè được), rồi cài bản mới."
+            echo "3. Mở app, chờ cập nhật dữ liệu, **nhập lại key AI** Gemini/Groq ở tab Hàm ý Fed (gỡ app làm mất key lưu trong máy)."
+            echo ""
+            echo "APK chạy độc lập, không cần Netlify. Dữ liệu tự lấy qua mạng mỗi ngày; muốn APK mới thì tải đè file kit ZIP mới lên repo, workflow tự chạy lại."
+          } >> "$GITHUB_STEP_SUMMARY"
